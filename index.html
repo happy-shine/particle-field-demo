@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Particle Field — Interactive Demo</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #06070d;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+    color: #e8e8f0;
+    cursor: crosshair;
+  }
+  canvas { display: block; position: fixed; top: 0; left: 0; }
+  .ui {
+    position: fixed;
+    top: 24px; left: 24px;
+    z-index: 10;
+    pointer-events: none;
+    mix-blend-mode: difference;
+  }
+  .ui h1 {
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: #fff;
+    opacity: 0.9;
+  }
+  .ui p {
+    font-size: 12px;
+    margin-top: 6px;
+    opacity: 0.55;
+    letter-spacing: 0.05em;
+  }
+  .controls {
+    position: fixed;
+    bottom: 24px; left: 24px;
+    z-index: 10;
+    display: flex;
+    gap: 10px;
+  }
+  .controls button {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: #e8e8f0;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    padding: 8px 14px;
+    border-radius: 999px;
+    cursor: pointer;
+    backdrop-filter: blur(10px);
+    transition: all 0.2s ease;
+    font-family: inherit;
+  }
+  .controls button:hover {
+    background: rgba(255,255,255,0.1);
+    border-color: rgba(255,255,255,0.3);
+  }
+  .controls button.active {
+    background: #fff;
+    color: #06070d;
+    border-color: #fff;
+  }
+  .stats {
+    position: fixed;
+    top: 24px; right: 24px;
+    z-index: 10;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    opacity: 0.4;
+    text-align: right;
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="ui">
+  <h1>Particle Field</h1>
+  <p>Move cursor · click to burst · drag to repel</p>
+</div>
+
+<div class="stats">
+  <div id="fps">— fps</div>
+  <div id="count">— particles</div>
+</div>
+
+<div class="controls">
+  <button data-mode="attract" class="active">ATTRACT</button>
+  <button data-mode="repel">REPEL</button>
+  <button data-mode="orbit">ORBIT</button>
+  <button id="reset">RESET</button>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const fpsEl = document.getElementById('fps');
+  const countEl = document.getElementById('count');
+
+  let W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width  = W * DPR;
+    canvas.height = H * DPR;
+    canvas.style.width  = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  const mouse = { x: W/2, y: H/2, down: false, active: false };
+  let mode = 'attract';
+
+  canvas.addEventListener('mousemove', e => {
+    mouse.x = e.clientX; mouse.y = e.clientY; mouse.active = true;
+  });
+  canvas.addEventListener('mouseleave', () => { mouse.active = false; });
+  canvas.addEventListener('mousedown', e => {
+    mouse.down = true;
+    burst(e.clientX, e.clientY);
+  });
+  canvas.addEventListener('mouseup', () => { mouse.down = false; });
+  canvas.addEventListener('touchmove', e => {
+    const t = e.touches[0];
+    mouse.x = t.clientX; mouse.y = t.clientY; mouse.active = true;
+    e.preventDefault();
+  }, { passive: false });
+
+  document.querySelectorAll('.controls button[data-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.controls button[data-mode]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      mode = btn.dataset.mode;
+    });
+  });
+  document.getElementById('reset').addEventListener('click', () => {
+    init();
+  });
+
+  // Particle system
+  const N = 1400;
+  let particles = [];
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+
+  function init() {
+    particles = [];
+    for (let i = 0; i < N; i++) {
+      particles.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        vx: rand(-0.3, 0.3),
+        vy: rand(-0.3, 0.3),
+        hue: rand(180, 320),
+        size: rand(0.6, 1.8),
+      });
+    }
+  }
+  init();
+
+  function burst(x, y) {
+    for (let i = 0; i < 80; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = rand(2, 8);
+      particles.push({
+        x, y,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s,
+        hue: rand(0, 60),
+        size: rand(1, 2.4),
+        life: 1,
+      });
+    }
+    if (particles.length > N + 600) {
+      particles.splice(0, particles.length - (N + 600));
+    }
+  }
+
+  // FPS
+  let lastT = performance.now();
+  let frames = 0, fps = 0, fpsT = lastT;
+
+  function frame(t) {
+    const dt = Math.min((t - lastT) / 16.67, 2.5);
+    lastT = t;
+
+    // Trail effect
+    ctx.fillStyle = 'rgba(6, 7, 13, 0.18)';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.globalCompositeOperation = 'lighter';
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+
+      if (mouse.active) {
+        const dx = mouse.x - p.x;
+        const dy = mouse.y - p.y;
+        const d2 = dx*dx + dy*dy;
+        const d = Math.sqrt(d2) + 0.0001;
+        const range = mouse.down ? 260 : 200;
+
+        if (d < range) {
+          const f = (1 - d / range);
+          if (mode === 'attract') {
+            const force = (mouse.down ? -0.9 : 0.5) * f;
+            p.vx += (dx / d) * force;
+            p.vy += (dy / d) * force;
+          } else if (mode === 'repel') {
+            const force = (mouse.down ? -0.5 : 0.9) * f * -1;
+            p.vx += (dx / d) * force;
+            p.vy += (dy / d) * force;
+          } else if (mode === 'orbit') {
+            const force = 0.5 * f;
+            p.vx += (-dy / d) * force;
+            p.vy += ( dx / d) * force;
+            // gentle pull
+            p.vx += (dx / d) * 0.05 * f;
+            p.vy += (dy / d) * 0.05 * f;
+          }
+        }
+      }
+
+      // friction
+      p.vx *= 0.96;
+      p.vy *= 0.96;
+
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+
+      // wrap
+      if (p.x < 0) p.x += W; else if (p.x > W) p.x -= W;
+      if (p.y < 0) p.y += H; else if (p.y > H) p.y -= H;
+
+      // life decay (only for burst particles that have life)
+      if (p.life !== undefined) {
+        p.life -= 0.008 * dt;
+        if (p.life <= 0) { particles.splice(i, 1); i--; continue; }
+      }
+
+      const speed = Math.hypot(p.vx, p.vy);
+      const bright = Math.min(1, 0.3 + speed * 0.4);
+
+      ctx.fillStyle = `hsla(${p.hue + speed * 6}, 90%, ${50 + bright * 30}%, ${0.35 + bright * 0.5})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size + speed * 0.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+
+    // FPS update
+    frames++;
+    if (t - fpsT > 500) {
+      fps = Math.round(frames * 1000 / (t - fpsT));
+      frames = 0; fpsT = t;
+      fpsEl.textContent = fps + ' fps';
+      countEl.textContent = particles.length + ' particles';
+    }
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
